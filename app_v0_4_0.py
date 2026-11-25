@@ -20,7 +20,7 @@ import time
 # finns bara i besökarens session och sparas aldrig på disk eller i datarepot.
 # Spotify släpper bara in konton vars e-post finns under User Management i dashboarden.
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.5.1"
 MAX_TRACKS = 20
 LOCAL_CUES_DIR = Path(__file__).parent / "cues"
 SCOPE = " ".join([
@@ -218,11 +218,9 @@ def load_playlist(playlist_id):
 
     meta = sp.playlist(playlist_id, fields="name,owner.display_name")
 
-    # Nyare API-versioner använder /items och fältet "item", äldre /tracks och "track"
-    try:
-        page = sp._get(f"playlists/{playlist_id}/items", limit=MAX_TRACKS, additional_types="track")
-    except spotipy.SpotifyException:
-        page = sp.playlist_items(playlist_id, limit=MAX_TRACKS, additional_types=("track",))
+    # Sedan Spotifys ändringar 2026 finns låtarna bara under /items, och för appar i
+    # utvecklingsläge bara i spellistor som den inloggade äger eller samarbetar på
+    page = sp._get(f"playlists/{playlist_id}/items", limit=MAX_TRACKS, additional_types="track")
 
     tracks = []
 
@@ -707,7 +705,14 @@ if st.button("Hämta spellista"):
             name, tracks = load_playlist(playlist_id)
             st.session_state["playlist"] = {"id": playlist_id, "name": name, "tracks": tracks}
         except spotipy.SpotifyException as error:
-            st.error(f"Kunde inte hämta spellistan: {error.msg}")
+            if error.http_status == 403:
+                st.error(
+                    "Spotify låter bara Cueify läsa spellistor som du själv äger eller samarbetar på. "
+                    "Gör en egen kopia: öppna spellistan i Spotify, markera alla låtar (Ctrl+A), "
+                    "högerklicka och välj **Lägg till i spellista → Ny spellista**. Använd sedan länken till kopian."
+                )
+            else:
+                st.error(f"Kunde inte hämta spellistan: {error.msg}")
 
 if "playlist" not in st.session_state:
     st.stop()
