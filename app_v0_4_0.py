@@ -20,7 +20,7 @@ import time
 # finns bara i besökarens session och sparas aldrig på disk eller i datarepot.
 # Spotify släpper bara in konton vars e-post finns under User Management i dashboarden.
 
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.1"
 MAX_TRACKS = 20
 LOCAL_CUES_DIR = Path(__file__).parent / "cues"
 SCOPE = " ".join([
@@ -579,6 +579,7 @@ def render_show():
     st.markdown(
         """
         <style>
+        [data-testid="stHeader"] { display: none; }
         [data-testid="stMainBlockContainer"] { padding-top: 1.5rem; padding-bottom: 1rem; }
         .cue-card { padding: 2rem; border-radius: 1rem; margin-bottom: 1rem; color: #fff; }
         .cue-ready { background: #1f6f3f; }
@@ -587,13 +588,23 @@ def render_show():
         .cue-state { font-size: 1.1rem; letter-spacing: 0.15em; opacity: 0.85; }
         .cue-title { font-size: 2.6rem; font-weight: 700; line-height: 1.1; margin: 0.5rem 0; }
         .cue-meta { font-size: 1.3rem; opacity: 0.9; }
-        .cue-head { font-size: 0.8rem; letter-spacing: 0.1em; opacity: 0.6; }
+        .cue-head-row { display: flex; font-size: 0.8rem; letter-spacing: 0.1em; opacity: 0.6;
+                        border-bottom: 1px solid rgba(127, 127, 127, 0.35);
+                        overflow: hidden; scrollbar-gutter: stable; }
+        [data-testid="stMarkdownContainer"]:has(> .cue-head-row) { margin-bottom: 0; }
+        .cue-head-row > div { padding: 0.4rem 0.6rem; }
+        .cue-head-row > div:not(:last-child) { border-right: 1px solid rgba(127, 127, 127, 0.18); }
         [data-testid="stLayoutWrapper"]:has(> .st-key-cue_list) {
-            flex: 0 0 calc(100vh - 6.5rem) !important; height: calc(100vh - 6.5rem) !important;
+            flex: 0 0 calc(100vh - 7.5rem) !important; height: calc(100vh - 7.5rem) !important;
         }
         .st-key-cue_list button { justify-content: flex-start; text-align: left; width: 100%; }
         .st-key-cue_list button > div { justify-content: flex-start; }
-        [class*="st-key-row_"] { padding: 0.15rem 0.5rem; border-radius: 0.4rem; }
+        .st-key-cue_table { border: 1px solid rgba(127, 127, 127, 0.25); border-radius: 0.4rem; gap: 0; overflow: hidden; }
+        .st-key-cue_list { gap: 0; }
+        [class*="st-key-row_"] { border-bottom: 1px solid rgba(127, 127, 127, 0.18); }
+        [class*="st-key-row_"] [data-testid="stHorizontalBlock"] { gap: 0; }
+        [class*="st-key-row_"] [data-testid="stColumn"] { padding: 0.3rem 0.6rem; align-self: stretch; justify-content: center; }
+        [class*="st-key-row_"] [data-testid="stColumn"]:not(:last-child) { border-right: 1px solid rgba(127, 127, 127, 0.18); }
         [class*="st-key-row_"][class*="_current"] { background: rgba(31, 111, 63, 0.25); }
         [class*="st-key-row_"][class*="_playing"] { background: rgba(179, 38, 30, 0.25); }
         [class*="st-key-row_"][class*="_next"] { background: rgba(127, 127, 127, 0.25); }
@@ -660,12 +671,24 @@ def render_show():
 
     with list_col:
 
-        head = st.columns([1, 8, 1.5], vertical_alignment="center")
-        head[0].markdown('<div class="cue-head">#</div>', unsafe_allow_html=True)
-        head[1].markdown('<div class="cue-head">LÅT – ARTIST</div>', unsafe_allow_html=True)
-        head[2].markdown('<div class="cue-head">START</div>', unsafe_allow_html=True)
+        with st.container(key="cue_table"):
 
-        with st.container(height=600, key="cue_list", border=False):
+            # Rubriken ritas som HTML med samma kolumnbredder som raderna (1 : 8 : 1,5),
+            # eftersom Streamlits kolumner trycks ihop ovanför den rullande listan
+            st.markdown(
+                """
+                <div class="cue-head-row">
+                    <div style="flex: 0 0 9.52%">#</div>
+                    <div style="flex: 0 0 76.19%">LÅT – ARTIST</div>
+                    <div style="flex: 1 1 auto">START</div>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+
+            cue_list = st.container(height=600, key="cue_list", border=False)
+
+        with cue_list:
 
             for i, c in enumerate(cues):
 
