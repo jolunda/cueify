@@ -20,7 +20,7 @@ import time
 # finns bara i besökarens session och sparas aldrig på disk eller i datarepot.
 # Spotify släpper bara in konton vars e-post finns under User Management i dashboarden.
 
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.6.2"
 MAX_TRACKS = 20
 LOCAL_CUES_DIR = Path(__file__).parent / "cues"
 SCOPE = " ".join([
@@ -586,7 +586,7 @@ def render_show():
         .cue-playing { background: #b3261e; }
         .cue-done { background: #444; }
         .cue-state { font-size: 1.1rem; letter-spacing: 0.15em; opacity: 0.85; }
-        .cue-title { font-size: 2.6rem; font-weight: 700; line-height: 1.1; margin: 0.5rem 0; }
+        .cue-title { font-size: 2.2rem; font-weight: 700; line-height: 1.1; margin: 0.5rem 0; }
         .cue-meta { font-size: 1.3rem; opacity: 0.9; }
         .cue-head-row { display: flex; font-size: 0.8rem; letter-spacing: 0.1em; opacity: 0.6;
                         border-bottom: 1px solid rgba(127, 127, 127, 0.35);
@@ -627,7 +627,7 @@ def render_show():
         prep_note = " · förladdad" if show["prepped"] == cue["uri"] else ""
         state_class, state_text, hint = "cue-ready", f"KLAR{prep_note}", "Mellanslag = GO"
 
-    logic_col, list_col = st.columns(2, gap="large")
+    logic_col, list_col = st.columns([1, 2], gap="large")
 
     with logic_col:
 
