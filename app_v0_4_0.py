@@ -20,7 +20,7 @@ import time
 # finns bara i besökarens session och sparas aldrig på disk eller i datarepot.
 # Spotify släpper bara in konton vars e-post finns under User Management i dashboarden.
 
-APP_VERSION = "0.6.2"
+APP_VERSION = "0.6.3"
 MAX_TRACKS = 20
 LOCAL_CUES_DIR = Path(__file__).parent / "cues"
 SCOPE = " ".join([
@@ -585,9 +585,9 @@ def render_show():
         .cue-ready { background: #1f6f3f; }
         .cue-playing { background: #b3261e; }
         .cue-done { background: #444; }
-        .cue-state { font-size: 1.1rem; letter-spacing: 0.15em; opacity: 0.85; }
-        .cue-title { font-size: 2.2rem; font-weight: 700; line-height: 1.1; margin: 0.5rem 0; }
+        .cue-title { font-size: 2.2rem; font-weight: 700; line-height: 1.1; margin-bottom: 0.4rem; }
         .cue-meta { font-size: 1.3rem; opacity: 0.9; }
+        .cue-start { font-size: 2rem; font-weight: 700; margin-top: 1rem; }
         .cue-head-row { display: flex; font-size: 0.8rem; letter-spacing: 0.1em; opacity: 0.6;
                         border-bottom: 1px solid rgba(127, 127, 127, 0.35);
                         overflow: hidden; scrollbar-gutter: stable; }
@@ -617,15 +617,14 @@ def render_show():
     chosen = show.get("next_index")
 
     if show["finished"]:
-        state_class, state_text, hint = "cue-done", "SLUT", "Alla cues är spelade – klicka på en låt för att fortsätta"
+        state_class, hint = "cue-done", "Alla cues är spelade – klicka på en låt för att fortsätta"
     elif show["playing"] and chosen is not None:
-        state_class, state_text = "cue-playing", "SPELAR"
+        state_class = "cue-playing"
         hint = f"Mellanslag = STOPP och ladda {chosen + 1}. {cues[chosen]['name']}"
     elif show["playing"]:
-        state_class, state_text, hint = "cue-playing", "SPELAR", "Mellanslag = STOPP och ladda nästa"
+        state_class, hint = "cue-playing", "Mellanslag = STOPP och ladda nästa"
     else:
-        prep_note = " · förladdad" if show["prepped"] == cue["uri"] else ""
-        state_class, state_text, hint = "cue-ready", f"KLAR{prep_note}", "Mellanslag = GO"
+        state_class, hint = "cue-ready", "Mellanslag = GO"
 
     logic_col, list_col = st.columns([1, 2], gap="large")
 
@@ -634,9 +633,9 @@ def render_show():
         st.markdown(
             f"""
             <div class="cue-card {state_class}">
-                <div class="cue-state">CUE {show['index'] + 1} / {len(cues)} · {state_text}</div>
                 <div class="cue-title">{html.escape(cue['name'])}</div>
-                <div class="cue-meta">{html.escape(cue['artist'])} · start {ms_to_time(cue['start_ms'])}</div>
+                <div class="cue-meta">{html.escape(cue['artist'])}</div>
+                <div class="cue-start">Starttid: {ms_to_time(cue['start_ms'])}</div>
             </div>
             """,
             unsafe_allow_html=True
