@@ -20,7 +20,7 @@ import time
 # finns bara i besökarens session och sparas aldrig på disk eller i datarepot.
 # Spotify släpper bara in konton vars e-post finns under User Management i dashboarden.
 
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.6.0"
 MAX_TRACKS = 20
 LOCAL_CUES_DIR = Path(__file__).parent / "cues"
 SCOPE = " ".join([
@@ -574,16 +574,30 @@ def render_show():
     cues = show["cues"]
     cue = cues[show["index"]]
 
+    # Låtlistan till höger får egen rullning och fyller skärmhöjden, så att logiken
+    # till vänster alltid syns. Raderna markeras via nyckeln på sin container.
     st.markdown(
         """
         <style>
+        [data-testid="stMainBlockContainer"] { padding-top: 1.5rem; padding-bottom: 1rem; }
         .cue-card { padding: 2rem; border-radius: 1rem; margin-bottom: 1rem; color: #fff; }
         .cue-ready { background: #1f6f3f; }
         .cue-playing { background: #b3261e; }
         .cue-done { background: #444; }
-        .cue-state { font-size: 1.2rem; letter-spacing: 0.15em; opacity: 0.85; }
-        .cue-title { font-size: 3rem; font-weight: 700; line-height: 1.1; margin: 0.5rem 0; }
-        .cue-meta { font-size: 1.4rem; opacity: 0.9; }
+        .cue-state { font-size: 1.1rem; letter-spacing: 0.15em; opacity: 0.85; }
+        .cue-title { font-size: 2.6rem; font-weight: 700; line-height: 1.1; margin: 0.5rem 0; }
+        .cue-meta { font-size: 1.3rem; opacity: 0.9; }
+        .cue-head { font-size: 0.8rem; letter-spacing: 0.1em; opacity: 0.6; }
+        [data-testid="stLayoutWrapper"]:has(> .st-key-cue_list) {
+            flex: 0 0 calc(100vh - 6.5rem) !important; height: calc(100vh - 6.5rem) !important;
+        }
+        .st-key-cue_list button { justify-content: flex-start; text-align: left; width: 100%; }
+        .st-key-cue_list button > div { justify-content: flex-start; }
+        [class*="st-key-row_"] { padding: 0.15rem 0.5rem; border-radius: 0.4rem; }
+        [class*="st-key-row_"][class*="_current"] { background: rgba(31, 111, 63, 0.25); }
+        [class*="st-key-row_"][class*="_playing"] { background: rgba(179, 38, 30, 0.25); }
+        [class*="st-key-row_"][class*="_next"] { background: rgba(127, 127, 127, 0.25); }
+        [class*="st-key-row_"][class*="_past"] { opacity: 0.45; }
         </style>
         """,
         unsafe_allow_html=True
@@ -602,53 +616,84 @@ def render_show():
         prep_note = " · förladdad" if show["prepped"] == cue["uri"] else ""
         state_class, state_text, hint = "cue-ready", f"KLAR{prep_note}", "Mellanslag = GO"
 
-    st.markdown(
-        f"""
-        <div class="cue-card {state_class}">
-            <div class="cue-state">CUE {show['index'] + 1} / {len(cues)} · {state_text}</div>
-            <div class="cue-title">{html.escape(cue['name'])}</div>
-            <div class="cue-meta">{html.escape(cue['artist'])} · start {ms_to_time(cue['start_ms'])}</div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    logic_col, list_col = st.columns(2, gap="large")
 
-    st.button(
-        f"␣  {hint}",
-        key="space_btn",
-        on_click=on_space,
-        shortcut="Space",
-        type="primary",
-        width="stretch",
-        disabled=show["finished"]
-    )
+    with logic_col:
 
-    if show["message"]:
-        st.warning(show["message"])
-
-    st.caption(
-        "Klicka på en låt för att köra den härnäst. Under uppspelning laddas den vid nästa STOPP."
-    )
-
-    for i, c in enumerate(cues):
-
-        if i == show["index"]:
-            marker = "▶"
-        elif i == chosen:
-            marker = "⏭ NÄSTA"
-        elif i < show["index"]:
-            marker = "✓"
-        else:
-            marker = ""
+        st.markdown(
+            f"""
+            <div class="cue-card {state_class}">
+                <div class="cue-state">CUE {show['index'] + 1} / {len(cues)} · {state_text}</div>
+                <div class="cue-title">{html.escape(cue['name'])}</div>
+                <div class="cue-meta">{html.escape(cue['artist'])} · start {ms_to_time(cue['start_ms'])}</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
         st.button(
-            f"{marker}  {i + 1}. {c['name']} – {c['artist']}  ·  {ms_to_time(c['start_ms'])}",
-            key=f"cue_{i}",
-            on_click=select_cue,
-            args=(i,),
-            type="secondary" if i in (show["index"], chosen) else "tertiary",
-            width="stretch"
+            f"␣  {hint}",
+            key="space_btn",
+            on_click=on_space,
+            shortcut="Space",
+            type="primary",
+            width="stretch",
+            disabled=show["finished"]
         )
+
+        if show["message"]:
+            st.warning(show["message"])
+
+        if chosen is not None:
+            st.info(f"Nästa: {chosen + 1}. {cues[chosen]['name']} – {cues[chosen]['artist']}")
+
+        st.caption(
+            "Klicka på en låt i listan för att köra den härnäst. Under uppspelning laddas den vid nästa STOPP."
+        )
+
+        st.divider()
+
+        # Upplåsningen kräver två steg så att den inte går att trigga av misstag under show
+        with st.expander("🔒 Lås upp"):
+            confirm = st.checkbox("Jag vill lämna showläget")
+            st.button("Avsluta showläge", on_click=exit_show, disabled=not confirm)
+
+    with list_col:
+
+        head = st.columns([1, 8, 1.5], vertical_alignment="center")
+        head[0].markdown('<div class="cue-head">#</div>', unsafe_allow_html=True)
+        head[1].markdown('<div class="cue-head">LÅT – ARTIST</div>', unsafe_allow_html=True)
+        head[2].markdown('<div class="cue-head">START</div>', unsafe_allow_html=True)
+
+        with st.container(height=600, key="cue_list", border=False):
+
+            for i, c in enumerate(cues):
+
+                if i == show["index"]:
+                    row_state, marker = ("playing" if show["playing"] else "current"), "▶"
+                elif i == chosen:
+                    row_state, marker = "next", "⏭"
+                elif i < show["index"]:
+                    row_state, marker = "past", "✓"
+                else:
+                    row_state, marker = "todo", ""
+
+                with st.container(key=f"row_{i}_{row_state}"):
+
+                    num_col, track_col, start_col = st.columns([1, 8, 1.5], vertical_alignment="center")
+
+                    num_col.markdown(f"{marker} **{i + 1}**".strip())
+
+                    track_col.button(
+                        f"**{c['name']}** – {c['artist']}",
+                        key=f"cue_{i}",
+                        on_click=select_cue,
+                        args=(i,),
+                        type="tertiary",
+                        width="stretch"
+                    )
+
+                    start_col.markdown(ms_to_time(c["start_ms"]))
 
     # En klickad knapp behåller annars fokus, och då skulle mellanslag även klicka på den
     st.html(
@@ -665,13 +710,6 @@ def render_show():
         """,
         unsafe_allow_javascript=True
     )
-
-    st.divider()
-
-    # Upplåsningen kräver två steg så att den inte går att trigga av misstag under show
-    with st.expander("🔒 Lås upp"):
-        confirm = st.checkbox("Jag vill lämna showläget")
-        st.button("Avsluta showläge", on_click=exit_show, disabled=not confirm)
 
 
 # =====================================
