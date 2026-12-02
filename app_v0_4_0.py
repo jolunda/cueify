@@ -11,7 +11,9 @@ import json
 import re
 import requests
 import secrets
+import sys
 import time
+from cueify_bridge import Bridge, BridgeError
 
 # Cueify styr en Spotify-enhet via Web API. Själva ljudet spelas i Spotify-appen
 # (dator, telefon, högtalare) som är vald som enhet.
@@ -20,7 +22,11 @@ import time
 # finns bara i besökarens session och sparas aldrig på disk eller i datarepot.
 # Spotify släpper bara in konton vars e-post finns under User Management i dashboarden.
 
-APP_VERSION = "0.6.3"
+# Startas appen med "-- offline" (se Cueify offline.bat) styrs Spotify-appen på samma
+# dator via Spicetify-tillägget i stället, utan inloggning och utan internet.
+OFFLINE = "offline" in sys.argv[1:]
+
+APP_VERSION = "0.7.0"
 MAX_TRACKS = 20
 LOCAL_CUES_DIR = Path(__file__).parent / "cues"
 SCOPE = " ".join([
@@ -182,8 +188,22 @@ def login():
     return client
 
 
-sp = login()
-user = st.session_state["user"]
+@st.cache_resource
+def get_bridge():
+    return Bridge()
+
+
+if OFFLINE:
+    sp = None
+    bridge = get_bridge()
+    user = {"id": "offline", "display_name": "Offline"}
+else:
+    sp = login()
+    bridge = None
+    user = st.session_state["user"]
+
+# Fel från Spotify Web API (online) eller från Spicetify-bryggan (offline)
+PLAYER_ERRORS = (spotipy.SpotifyException, BridgeError)
 
 
 # =====================================
@@ -191,6 +211,9 @@ user = st.session_state["user"]
 # =====================================
 
 def spotify_error_text(error):
+
+    if isinstance(error, BridgeError):
+        return str(error)
 
     if error.reason == "PREMIUM_REQUIRED":
         return "Ditt Spotify-konto behöver Premium för att Cueify ska kunna styra uppspelningen."
@@ -242,6 +265,11 @@ def load_playlist(playlist_id):
     return meta["name"], tracks
 
 
+def load_playlist_offline(playlist_id):
+    reply = bridge.request("playlist", uri=f"spotify:playlist:{playlist_id}", limit=MAX_TRACKS, timeout=15)
+    return reply["name"], reply["tracks"]
+
+
 def get_devices():
     try:
         return sp.devices()["devices"]
@@ -251,6 +279,10 @@ def get_devices():
 
 
 def pause(device_id):
+
+    if OFFLINE:
+        bridge.request("pause")
+        return
 
     # Spotify svarar "Restriction violated" när spelaren redan står still,
     # t.ex. om låten tagit slut eller pausats direkt i Spotify. Målet är då redan nått.
@@ -266,8 +298,8 @@ def wait_until_playing(timeout=2.0):
     deadline = time.monotonic() + timeout
 
     while time.monotonic() < deadline:
-        state = sp.current_playback()
-        if state and state.get("is_playing"):
+        state = bridge.request("status") if OFFLINE else sp.current_playback()
+        if state and (state.get("playing") if OFFLINE else state.get("is_playing")):
             return True
         time.sleep(0.15)
 
@@ -322,7 +354,7 @@ def cues_file_name():
 
 
 def use_data_repo():
-    return "DATA_REPO" in st.secrets
+    return not OFFLINE and "DATA_REPO" in st.secrets
 
 
 def data_repo_url(path):
@@ -415,6 +447,10 @@ def save_cues(playlist_id, starts):
 
 def play_cue(show, cue):
 
+    if OFFLINE:
+        bridge.request("play", uri=cue["uri"], position_ms=cue["start_ms"], timeout=8)
+        return
+
     # Startas låten som lös URI tömmer Spotify-appen spelaren i stället för att spela,
     # så den startas alltid inifrån spellistan
     sp.start_playback(
@@ -436,6 +472,15 @@ def prep_current():
     show["prepped"] = None
 
     if not show["preload"]:
+        return
+
+    # Offline startar tillägget låten tyst och lämnar den pausad på starttiden
+    if OFFLINE:
+        try:
+            bridge.request("prep", uri=cue["uri"], position_ms=cue["start_ms"], timeout=8)
+            show["prepped"] = cue["uri"]
+        except BridgeError as error:
+            show["message"] = f"Förladdning misslyckades, låten startas direkt vid GO ({error})"
         return
 
     # Volymen återställs alltid till nivån från showstarten, så att ett misslyckat
@@ -498,7 +543,10 @@ def on_space():
             cue = show["cues"][show["index"]]
 
             if show["prepped"] == cue["uri"]:
-                sp.start_playback(device_id=device_id)
+                if OFFLINE:
+                    bridge.request("resume")
+                else:
+                    sp.start_playback(device_id=device_id)
             else:
                 play_cue(show, cue)
 
@@ -510,7 +558,7 @@ def on_space():
                 show["prepped"] = None
                 show["message"] = f"Spotify tog emot GO men enheten startade inte. {DEVICE_IDLE_HINT}"
 
-    except spotipy.SpotifyException as error:
+    except PLAYER_ERRORS as error:
         show["message"] = spotify_error_text(error)
 
 
@@ -549,10 +597,11 @@ def enter_show(playlist_id, cues, device_id, preload, volume):
     }
 
     # Väcker enheten så att första GO inte fastnar på "ingen aktiv enhet"
-    try:
-        sp.transfer_playback(device_id, force_play=False)
-    except spotipy.SpotifyException:
-        pass
+    if not OFFLINE:
+        try:
+            sp.transfer_playback(device_id, force_play=False)
+        except spotipy.SpotifyException:
+            pass
 
     prep_current()
 
@@ -564,7 +613,7 @@ def exit_show():
     if show["playing"]:
         try:
             pause(show["device_id"])
-        except spotipy.SpotifyException:
+        except PLAYER_ERRORS:
             pass
 
 
@@ -748,8 +797,18 @@ with title_col:
     st.title(f"Cueify v{APP_VERSION}")
 
 with user_col:
-    st.caption(f"Inloggad som **{user.get('display_name') or user['id']}**")
-    st.button("Logga ut", on_click=logout)
+    if OFFLINE:
+        st.caption("**Offlineläge** · " + ("🟢 Spotify anslutet" if bridge.connected else "🔴 Spotify inte anslutet"))
+        st.button("🔄 Kolla anslutning")
+    else:
+        st.caption(f"Inloggad som **{user.get('display_name') or user['id']}**")
+        st.button("Logga ut", on_click=logout)
+
+if OFFLINE and not bridge.connected:
+    st.info(
+        "Väntar på Spotify. Starta Spotify-appen på den här datorn – Cueify-tillägget ansluter "
+        "av sig självt inom några sekunder. Tryck sedan på 🔄 Kolla anslutning."
+    )
 
 link = st.text_input("Länk till Spotify-spellista", placeholder="https://open.spotify.com/playlist/...")
 
@@ -762,8 +821,10 @@ if st.button("Hämta spellista"):
 
     else:
         try:
-            name, tracks = load_playlist(playlist_id)
+            name, tracks = load_playlist_offline(playlist_id) if OFFLINE else load_playlist(playlist_id)
             st.session_state["playlist"] = {"id": playlist_id, "name": name, "tracks": tracks}
+        except BridgeError as error:
+            st.error(f"Kunde inte hämta spellistan från Spotify-appen: {error}")
         except spotipy.SpotifyException as error:
             if error.http_status == 403:
                 st.error(
@@ -842,6 +903,21 @@ if saved is not None and starts != saved:
         st.warning(f"Kunde inte spara cue-tiderna ({error}).")
 
 st.divider()
+
+# Offline spelar alltid Spotify-appen på den här datorn, så inget enhetsval behövs
+if OFFLINE:
+
+    preload = st.checkbox(
+        "Förladda nästa låt pausad i bakgrunden",
+        value=True,
+        help="Startar låten tyst, pausar på starttiden och slår på ljudet igen, så att GO startar direkt."
+    )
+
+    if st.button("🔒 Starta showläge", type="primary", disabled=bool(errors) or not bridge.connected):
+        enter_show(playlist["id"], cues, None, preload, None)
+        st.rerun()
+
+    st.stop()
 
 devices = get_devices()
 
